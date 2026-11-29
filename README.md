@@ -159,7 +159,14 @@ P6-fraud-detection-mlops/
 | Ressources des auteurs | https://github.com/feedzai/bank-account-fraud · https://arxiv.org/abs/2211.13358 |
 | Licence | CC BY-NC-SA 4.0 — https://creativecommons.org/licenses/by-nc-sa/4.0/ |
 
-**Modifications apportées aux données** : les valeurs `-1` de cinq colonnes (`prev_address_months_count`, `current_address_months_count`, `bank_months_count`, `session_length_in_minutes`, `device_distinct_emails_8w`) sont traitées comme des valeurs manquantes. Les données sont découpées par mois : mois 0 à 5 pour l'entraînement et mois 6 et 7 pour le test.
+**Modifications apportées aux données** : les valeurs `-1` de cinq colonnes (`prev_address_months_count`, `current_address_months_count`, `bank_months_count`, `session_length_in_minutes`, `device_distinct_emails_8w`) sont traitées comme des valeurs manquantes.
+
+Les données sont réparties selon un découpage temporel afin de respecter l'ordre chronologique :
+- **Entraînement** : mois 0 à 4.
+- **Validation** : mois 5.
+- **Test** : mois 6 et 7.
+
+Cette stratégie permet d'évaluer le modèle sur des périodes postérieures à celles utilisées pour son entraînement.
 
 Aucune donnée brute n'est stockée directement dans Git.
 
@@ -184,15 +191,19 @@ Le split est **temporel** : on entraîne sur le passé et on teste sur le futur.
 
 Les métriques sont adaptées au fort déséquilibre des classes : PR-AUC, ROC-AUC et rappel à 5 % de faux positifs. L'accuracy n'est pas utilisée, car elle est trompeuse avec environ 1 % de fraudes.
 
-## Résultats actuels (modèle de référence)
+## Résultats actuels du modèle
 
-| Métrique | Valeur |
-|---|---:|
-| PR-AUC | 0,156 (le hasard donnerait environ 0,011) |
-| ROC-AUC | 0,877 |
-| Rappel à 5 % de faux positifs | 0,491 |
+Les performances sont évaluées sur les ensembles de validation et de test à l'aide de métriques adaptées au déséquilibre des classes.
 
-Le modèle est volontairement simple : il sert de référence mesurée à améliorer. L'objectif du projet est également de démontrer une chaîne MLOps reproductible et supervisée, pas uniquement d'optimiser la performance prédictive.
+| Métrique | Validation | Test |
+|---|---:|---:|
+| PR-AUC | 0,146340 | 0,150845 |
+| ROC-AUC | 0,874583 | 0,874211 |
+| Rappel à 5 % de faux positifs | 0,494685 | 0,484364 |
+
+Le modèle repose sur une régression logistique avec prise en compte du déséquilibre des classes. Il constitue un modèle de référence destiné à démontrer la reproductibilité du pipeline et la supervision du cycle de vie d'un modèle de Machine Learning.
+
+Les métriques détaillées sont enregistrées dans `metrics/metrics.json` et les expériences sont suivies avec MLflow.
 
 ## Lancement
 
@@ -490,25 +501,33 @@ http://localhost:9093
 
 ### Tests réalisés
 
-Plusieurs scénarios ont été vérifiés :
+Plusieurs scénarios ont été exécutés afin de vérifier le fonctionnement du mécanisme de supervision et de gestion des alertes.
 
 **1. Détection d'un Data Drift élevé**
 
-La simulation de transactions a permis de déclencher des alertes `DataDriftHigh` lorsque les valeurs PSI dépassaient le seuil de 0,25.
+Une simulation de transactions a permis de détecter plusieurs variables présentant un PSI supérieur ou égal à 0,25. Les alertes `DataDriftHigh` ont été déclenchées dans Prometheus.
 
 **2. Détection d'un Data Drift modéré**
 
-Les règles `DataDriftWarning` ont été déclenchées pour les variables dont le PSI se situait entre 0,10 et 0,25.
+Les alertes `DataDriftWarning` ont été déclenchées pour les variables dont le PSI était compris entre 0,10 et 0,25.
 
 **3. Indisponibilité de l'API**
 
-L'arrêt temporaire du service API a déclenché l'alerte `APIUnavailable`. Après le redémarrage de l'API, l'alerte a été résolue.
+Le service FastAPI a été temporairement arrêté afin de tester la règle `APIUnavailable`. Prometheus a détecté l'indisponibilité et déclenché l'alerte correspondante. Après le redémarrage de l'API, l'alerte a été résolue.
 
 **4. Ancienneté du calcul Data Drift**
 
-L'alerte `DataDriftMonitoringStale` a été déclenchée lorsque le dernier calcul du Data Drift dépassait le délai configuré. Une nouvelle simulation de transactions a permis d'actualiser le calcul et de résoudre l'alerte.
+L'alerte `DataDriftMonitoringStale` a été déclenchée lorsqu'aucun nouveau calcul du Data Drift n'a été effectué pendant plus de dix minutes. Une nouvelle simulation de transactions a permis d'actualiser le calcul et de résoudre l'alerte.
 
-Ces scénarios confirment le fonctionnement des règles de supervision testées et la transmission des alertes à Alertmanager.
+**5. Vérification de la transmission à Alertmanager**
+
+Les alertes déclenchées par Prometheus ont été retrouvées dans l'interface Alertmanager. Lors du dernier test, les résultats observés étaient :
+- 8 alertes `DataDriftHigh` (sévérité Critical).
+- 4 alertes `DataDriftWarning` (sévérité Warning).
+
+Ces résultats confirment le fonctionnement de la chaîne de détection, d'évaluation et de transmission des alertes.
+
+Les notifications externes, notamment par e-mail, ne sont pas configurées.
 
 ## Reproductibilité
 
