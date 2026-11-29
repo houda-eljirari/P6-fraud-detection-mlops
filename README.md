@@ -4,90 +4,145 @@
 
 Projet de fin de module DevOps / MLOps : une chaîne **reproductible, versionnée, conteneurisée et automatisée** pour la détection de fraude sur des données tabulaires.
 
+Le projet couvre l'ensemble du cycle de vie du modèle : préparation des données, entraînement, suivi des expériences, déploiement d'une API de scoring, supervision des métriques, détection du Data Drift et gestion des alertes automatiques.
+
 ## Contexte
 
-Le projet ne vise pas uniquement la performance du modèle. L'objectif principal est de construire une chaîne MLOps complète, qu'une autre personne peut reproduire à partir du dépôt : données versionnées, entraînement reproductible, suivi des expériences, exécution dans un conteneur, tests automatiques, puis supervision du modèle en production.
+Le projet ne vise pas uniquement la performance du modèle. L'objectif principal est de construire une chaîne MLOps complète, qu'une autre personne peut reproduire à partir du dépôt : données versionnées, entraînement reproductible, suivi des expériences, exécution dans des conteneurs, tests automatiques, puis supervision du modèle déployé.
+
+Une attention particulière est accordée à la détection des dérives de données et à la disponibilité de l'API, afin d'identifier les anomalies susceptibles d'affecter le fonctionnement du système.
 
 ## Objectifs
 
 - [x] Versionner les données et artefacts avec DVC.
 - [x] Construire un pipeline reproductible (préparation, entraînement).
 - [x] Suivre les expériences avec MLflow.
-- [x] Exécuter la chaîne dans un conteneur Docker.
+- [x] Exécuter la chaîne dans des conteneurs Docker.
 - [x] Automatiser les contrôles avec une CI (tests unitaires, validation du modèle, lint).
-- [ ] Exposer le modèle via une API de scoring (FastAPI).
-- [ ] Mettre en place une supervision des métriques (Prometheus, Grafana).
-- [ ] Détecter les dérives de données (data drift).
-- [ ] Mettre en place des alertes en cas de dégradation.
+- [x] Exposer le modèle via une API de scoring (FastAPI).
+- [x] Mettre en place une supervision des métriques (Prometheus, Grafana).
+- [x] Détecter les dérives de données (Data Drift) avec le PSI.
+- [x] Mettre en place des alertes automatiques avec Prometheus et Alertmanager.
 
 ## Technologies
 
 | Rôle | Outils |
 |---|---|
-| Langage et ML | Python, pandas, scikit-learn |
+| Langage et ML | Python, pandas, NumPy, scikit-learn |
 | Versionnement du code | Git, GitHub |
 | Versionnement des données | DVC (remote : Google Drive) |
 | Suivi des expériences | MLflow |
+| API de scoring | FastAPI, Uvicorn |
 | Conteneurisation | Docker, Docker Compose |
-| Qualité et automatisation | pytest, ruff, GitHub Actions |
-| À venir | FastAPI, Prometheus, Grafana |
+| Supervision | Prometheus, Grafana |
+| Gestion des alertes | Alertmanager |
+| Détection de dérive | Population Stability Index (PSI) |
+| Qualité et automatisation | pytest, Ruff, GitHub Actions |
 
 ## Architecture
 
-État actuel :
+L'architecture actuelle est organisée autour de deux chaînes complémentaires : le pipeline de Machine Learning et le système de scoring et de supervision.
 
-```
-GitHub (code, dvc.yaml, params.yaml, dvc.lock, CI)
-   │
-   ▼
-Base.csv (versionné par DVC, remote Google Drive)
-   │
-   ▼
-[prepare] ──► train.csv / test.csv
-   │
-   ▼
-[train] ──► model.joblib + metrics.json
-   │
-   ▼
-MLflow : runs, paramètres, métriques, modèle
+```text
+                         GitHub
+                    (Code, CI, DVC)
+                           |
+                           v
+                     Données BAF
+                           |
+                           v
+                     Pipeline DVC
+                      /        \
+                     v          v
+                 Prepare       Train
+                     |          |
+                     v          v
+                  train.csv   model.joblib
+                  test.csv    metrics.json
+                                  |
+                                  v
+                                MLflow
 
-L'ensemble s'exécute dans un conteneur Docker (docker compose up).
+                                  |
+                                  v
+                           API FastAPI
+                           /          \
+                          v            v
+                      Scoring      Data Drift
+                          |            |
+                          +-----+------+
+                                |
+                                v
+                            Prometheus
+                           /          \
+                          v            v
+                       Grafana    Alertmanager
+                                    |
+                                    v
+                             Gestion des alertes
 ```
 
-Cible (à venir) :
-
-```
-Modèle ──► FastAPI (/predict) ──► Prometheus ──► Grafana
-                                                    ├── Performance du modèle
-                                                    ├── Data drift
-                                                    └── Alertes
-```
+Le pipeline prépare les données et entraîne le modèle. L'API FastAPI utilise le modèle généré pour effectuer les prédictions. Prometheus collecte les métriques exposées par l'API et évalue les règles d'alertes. Grafana permet de visualiser les indicateurs, tandis qu'Alertmanager reçoit et regroupe les alertes déclenchées.
 
 ## Structure du projet
 
-```
+```text
 P6-fraud-detection-mlops/
-├── .github/workflows/ci.yml     # CI : lint, tests, build Docker
+├── .github/
+│   └── workflows/
+│       └── ci.yml                  # CI : tests, lint et contrôles
+│
 ├── data/
-│   ├── raw/baf/Base.csv.dvc     # pointeur DVC (le CSV n'est pas dans Git)
-│   └── processed/               # train.csv, test.csv (générés, ignorés par Git)
-├── docker/Dockerfile            # image multi-stage, utilisateur non-root
-├── metrics/metrics.json         # métriques du dernier entraînement
-├── models/                      # model.joblib (généré, versionné par DVC)
-├── monitoring/                  # Prometheus, Grafana (à venir)
-├── notebooks/
+│   ├── raw/
+│   │   └── baf/
+│   │       └── Base.csv.dvc       # Pointeur DVC
+│   └── processed/                  # train.csv et test.csv générés
+│
+├── docker/
+│   └── Dockerfile                  # Image Docker
+│
+├── metrics/
+│   ├── metrics.json                # Métriques du dernier entraînement
+│   └── drift_reference.json        # Distribution de référence du drift
+│
+├── models/
+│   └── model.joblib                # Modèle entraîné
+│
+├── monitoring/
+│   ├── prometheus/
+│   │   ├── prometheus.yml          # Configuration Prometheus
+│   │   └── alert_rules.yml         # Règles d'alertes
+│   │
+│   └── alertmanager/
+│       └── alertmanager.yml        # Configuration Alertmanager
+│
+├── scripts/
+│   └── simulate_traffic.py         # Simulation du trafic API
+│
 ├── src/
-│   ├── api/                     # API de scoring (à venir)
-│   ├── data/                    # prepare.py, check_missing.py
-│   ├── models/                  # train.py
-│   └── monitoring/              # métriques, dérive (à venir)
-├── tests/                       # test_prepare.py, test_model.py
-├── docker-compose.yml
-├── dvc.yaml                     # définition du pipeline
-├── dvc.lock                     # empreintes de la dernière exécution
-├── params.yaml                  # tous les réglages
+│   ├── api/
+│   │   ├── main.py                 # API FastAPI
+│   │   ├── metrics.py              # Métriques Prometheus
+│   │   ├── schemas.py              # Schémas des requêtes
+│   │   └── scoring.py              # Logique de scoring
+│   │
+│   ├── data/
+│   │   └── prepare.py              # Préparation des données
+│   │
+│   ├── models/
+│   │   └── train.py                # Entraînement du modèle
+│   │
+│   └── monitoring/
+│       └── drift.py                # Calcul du Data Drift
+│
+├── tests/                          # Tests automatisés
+│
+├── dvc.yaml                        # Définition du pipeline
+├── dvc.lock                        # Empreintes de la dernière exécution
+├── params.yaml                     # Paramètres du pipeline
 ├── pytest.ini
 ├── requirements.txt
+├── docker-compose.yml
 └── README.md
 ```
 
@@ -99,47 +154,55 @@ P6-fraud-detection-mlops/
 | Nature | Synthétique, généré à partir d'un jeu réel anonymisé (fraude à l'ouverture de compte bancaire) |
 | Taille | 1 000 000 de lignes, 32 colonnes, environ 1,1 % de fraudes |
 | Cible | `fraud_bool` (1 = fraude, 0 = légitime) |
-| Temps | colonne `month` (0 à 7), prévue pour la validation temporelle |
+| Temps | Colonne `month` (0 à 7), utilisée pour la validation temporelle |
 | Source | https://www.kaggle.com/datasets/sgpjesus/bank-account-fraud-dataset-neurips-2022 |
 | Ressources des auteurs | https://github.com/feedzai/bank-account-fraud · https://arxiv.org/abs/2211.13358 |
-| Licence | CC BY-NC-SA 4.0 — https://creativecommons.org/licenses/by-nc-sa/4.0/ (consultée le 25/10/2026) |
+| Licence | CC BY-NC-SA 4.0 — https://creativecommons.org/licenses/by-nc-sa/4.0/ |
 
-**Modifications apportées aux données** : les valeurs `-1` de cinq colonnes (`prev_address_months_count`, `current_address_months_count`, `bank_months_count`, `session_length_in_minutes`, `device_distinct_emails_8w`) sont traitées comme des valeurs manquantes ; les données sont découpées par mois (mois 0 à 5 : entraînement, mois 6 et 7 : test). Aucune donnée n'est stockée dans Git.
+**Modifications apportées aux données** : les valeurs `-1` de cinq colonnes (`prev_address_months_count`, `current_address_months_count`, `bank_months_count`, `session_length_in_minutes`, `device_distinct_emails_8w`) sont traitées comme des valeurs manquantes. Les données sont découpées par mois : mois 0 à 5 pour l'entraînement et mois 6 et 7 pour le test.
+
+Aucune donnée brute n'est stockée directement dans Git.
 
 Les données sont versionnées avec DVC (`data/raw/baf/Base.csv.dvc`). Le projet est strictement non commercial.
 
 ### Citation
 
 Jesus, S., Pombal, J., Alves, D., Cruz, A., Saleiro, P., Ribeiro, R. P., Gama, J., & Bizarro, P. (2022).
+
 *Turning the Tables: Biased, Imbalanced, Dynamic Tabular Datasets for ML Evaluation.*
+
 Advances in Neural Information Processing Systems.
 
 ## Pipeline
 
-Défini dans `dvc.yaml`, réglé par `params.yaml` :
+Défini dans `dvc.yaml`, réglé par `params.yaml`.
 
-1. **`prepare`** (`src/data/prepare.py`) : remplace les `-1` par des valeurs manquantes puis découpe par mois. Sorties : `data/processed/train.csv` (794 989 lignes) et `test.csv` (205 011 lignes).
-2. **`train`** (`src/models/train.py`) : pré-traitement (imputation par la médiane avec indicateur de manque, normalisation, encodage one-hot) puis régression logistique à classes équilibrées. Le modèle, les paramètres et les métriques sont enregistrés dans MLflow. Sorties : `models/model.joblib` et `metrics/metrics.json`.
+1. **`prepare`** (`src/data/prepare.py`) : remplace les valeurs `-1` par des valeurs manquantes, puis effectue le découpage temporel. Sorties : `data/processed/train.csv` (794 989 lignes) et `test.csv` (205 011 lignes).
+2. **`train`** (`src/models/train.py`) : prétraitement (imputation par la médiane avec indicateur de manque, normalisation et encodage One-Hot), puis entraînement d'une régression logistique avec prise en compte du déséquilibre des classes. Le modèle, les paramètres et les métriques sont enregistrés dans MLflow. Sorties : `models/model.joblib` et `metrics/metrics.json`.
 
-Le split est **temporel** (on entraîne sur le passé, on teste sur le futur) et les métriques sont adaptées au fort déséquilibre de classes : PR-AUC, ROC-AUC et rappel à 5 % de faux positifs. L'accuracy n'est pas utilisée, car elle est trompeuse avec environ 1 % de fraudes.
+Le split est **temporel** : on entraîne sur le passé et on teste sur le futur.
+
+Les métriques sont adaptées au fort déséquilibre des classes : PR-AUC, ROC-AUC et rappel à 5 % de faux positifs. L'accuracy n'est pas utilisée, car elle est trompeuse avec environ 1 % de fraudes.
 
 ## Résultats actuels (modèle de référence)
 
 | Métrique | Valeur |
-|---|---|
-| PR-AUC | 0,156 (le hasard donnerait environ 0,014) |
+|---|---:|
+| PR-AUC | 0,156 (le hasard donnerait environ 0,011) |
 | ROC-AUC | 0,877 |
 | Rappel à 5 % de faux positifs | 0,491 |
 
-Le modèle est volontairement simple : il sert de référence mesurée à améliorer. L'objectif du projet est la chaîne reproductible, pas la performance.
+Le modèle est volontairement simple : il sert de référence mesurée à améliorer. L'objectif du projet est également de démontrer une chaîne MLOps reproductible et supervisée, pas uniquement d'optimiser la performance prédictive.
 
 ## Lancement
 
 ### Prérequis
 
 - Git
-- Docker Desktop **démarré**
-- (optionnel, pour les tests en local) Python 3.12 et un environnement virtuel
+- Docker Desktop démarré
+- Docker Compose
+- Python compatible avec les dépendances du projet (pour les tests et la simulation en local)
+- Accès aux données versionnées avec DVC, ou téléchargement du dataset depuis Kaggle
 
 ### 1. Récupérer le dépôt
 
@@ -156,147 +219,344 @@ cd P6-fraud-detection-mlops
 dvc pull
 ```
 
-**B. Depuis Kaggle** (sans accès au remote) : télécharger `Base.csv` depuis la page Kaggle ci-dessus, le placer dans `data/raw/baf/Base.csv`, puis vérifier son intégrité :
+**B. Depuis Kaggle** (sans accès au remote) : télécharger `Base.csv` depuis la page Kaggle ci-dessus et le placer dans `data/raw/baf/Base.csv`.
+
+Vérifier ensuite son intégrité :
 
 ```bash
 dvc status
 ```
 
-Le fichier est accepté si son empreinte correspond à celle de `data/raw/baf/Base.csv.dvc`.
+Le fichier est accepté si son empreinte correspond à celle référencée dans `data/raw/baf/Base.csv.dvc`.
 
-### 3. Lancer le pipeline
+### 3. Lancer les services
 
 ```bash
-docker compose up --build
+docker compose up --build -d
 ```
 
-Le conteneur exécute `dvc repro --force` : préparation des données puis entraînement. Résultat attendu à la fin : `pr_auc` ≈ 0,156, `roc_auc` ≈ 0,877, `recall_at_5pct_fpr` ≈ 0,49.
+Le service `pipeline` exécute `dvc repro --force` : préparation des données puis entraînement. L'API démarre après la réussite du pipeline. Prometheus, Grafana et Alertmanager sont ensuite démarrés.
 
-### 4. Lancer les tests et le linter
+Vérifier l'état des conteneurs :
+
+```bash
+docker compose ps
+```
+
+### 4. Accéder aux interfaces
+
+| Service | Adresse |
+|---|---|
+| API FastAPI | http://localhost:8000 |
+| Documentation Swagger | http://localhost:8000/docs |
+| Prometheus | http://localhost:9090 |
+| Prometheus Targets | http://localhost:9090/targets |
+| Prometheus Alerts | http://localhost:9090/alerts |
+| Prometheus Rules | http://localhost:9090/rules |
+| Grafana | http://localhost:3000 |
+| Alertmanager | http://localhost:9093 |
+
+Les identifiants Grafana configurés pour l'environnement de démonstration sont `admin/admin`, sauf modification de la configuration.
+
+### 5. Lancer les tests et le linter
 
 ```bash
 python -m venv .venv
-.venv\Scripts\activate          # Windows
+.venv\Scripts\activate
 pip install -r requirements.txt
 pip install ruff
 pytest
 ruff check src tests
 ```
 
-Résultat attendu : `8 passed` et `All checks passed!`. Les tests utilisent des données synthétiques générées à la volée : ils n'ont pas besoin de `Base.csv`.
+Les tests utilisent des données synthétiques générées à la volée et ne nécessitent pas le téléchargement de `Base.csv`.
 
-### 5. Consulter les expériences MLflow
+Les résultats attendus doivent être vérifiés dans l'environnement d'exécution, notamment le nombre de tests réussis et les éventuels avertissements du linter.
+
+### 6. Consulter les expériences MLflow
+
+Pour consulter les expériences enregistrées, lancer l'interface MLflow avec l'URI de stockage correspondant à l'environnement :
 
 ```bash
-mlflow ui --backend-store-uri sqlite:///mlflow_docker.db    # exécution dans Docker
-mlflow ui --backend-store-uri sqlite:///mlflow.db           # exécution locale
+mlflow ui --backend-store-uri sqlite:///mlflow_docker.db
 ```
 
-Puis ouvrir http://localhost:5000.
+Pour une exécution locale :
+
+```bash
+mlflow ui --backend-store-uri sqlite:///mlflow.db
+```
+
+Puis ouvrir :
+
+http://localhost:5000
 
 ### Variables d'environnement
 
 | Variable | Rôle | Valeur par défaut |
 |---|---|---|
-| `MLFLOW_TRACKING_URI` | Emplacement du suivi des expériences | `sqlite:///mlflow.db` (local), `sqlite:///mlflow_docker.db` (Docker) |
+| `MLFLOW_TRACKING_URI` | Emplacement du suivi des expériences | `sqlite:///mlflow.db` en local, URI configurée dans Docker |
+| `MODEL_PATH` | Chemin du modèle entraîné | `models/model.joblib` |
+| `THRESHOLD` | Seuil de décision `is_fraud` | `0.5` |
+| `DRIFT_BATCH_SIZE` | Nombre de transactions avant calcul du drift | `100` |
+| `DRIFT_REFERENCE_PATH` | Chemin de la référence Data Drift | `metrics/drift_reference.json` |
 
-Aucun secret n'est stocké dans le dépôt. Les identifiants OAuth du remote DVC sont dans `.dvc/config.local`, ignoré par Git.
+Aucun secret ne doit être stocké dans le dépôt. Les identifiants OAuth du remote DVC sont conservés dans `.dvc/config.local`, ignoré par Git.
 
 ### Dépannage
 
-- **`dvc pull` ou `dvc push` échoue avec `module 'lib' has no attribute ...`** : versions incompatibles de `pyOpenSSL` et `cryptography`. Exécuter `pip install --upgrade pyOpenSSL cryptography`.
-- **`dvc push` échoue avec `WinError 10054`** : coupure réseau, relancer la commande.
-- **Google affiche « Cette application est bloquée »** : l'identifiant OAuth par défaut de DVC est bloqué. Créer son propre identifiant OAuth dans Google Cloud Console et le renseigner avec `dvc remote modify --local`.
-- **`Base.csv.dvc` apparaît modifié (`isexec: true`) après un passage dans Docker** : artefact du montage de volume sous Windows, ne pas le commiter.
+- **`dvc pull` ou `dvc push` échoue avec `module 'lib' has no attribute ...`** : versions incompatibles de `pyOpenSSL` et `cryptography`. Vérifier les versions installées et envisager leur mise à jour.
+- **`dvc push` échoue avec `WinError 10054`** : coupure réseau, vérifier la connexion puis relancer la commande.
+- **Google affiche « Cette application est bloquée »** : l'identifiant OAuth par défaut de DVC peut être bloqué. Créer son propre identifiant OAuth dans Google Cloud Console et le renseigner avec `dvc remote modify --local`.
+- **`Base.csv.dvc` apparaît modifié (`isexec: true`) après un passage dans Docker** : artefact possible du montage de volume sous Windows. Vérifier le diff avant de conserver ou de restaurer le fichier.
 
 ## API de scoring
 
-L'API charge `models/model.joblib` au démarrage et expose :
+L'API charge `models/model.joblib` au démarrage et expose les endpoints suivants :
 
 | Endpoint | Rôle |
 |---|---|
 | `GET /health` | Liveness : le processus répond |
 | `GET /ready` | Readiness : le modèle est chargé (503 sinon) |
-| `POST /predict` | Probabilité de fraude et décision pour une demande d'ouverture de compte |
+| `POST /predict` | Probabilité de fraude et décision |
+| `GET /metrics` | Exposition des métriques au format Prometheus |
 
-Documentation interactive (Swagger) : http://localhost:8000/docs — l'exemple de requête est prérempli avec une vraie ligne de `Base.csv`.
+Documentation interactive Swagger :
 
-Lancement (entraîne le modèle dans le conteneur, puis démarre l'API) :
+http://localhost:8000/docs
 
-```bash
-docker compose up --build
-```
+La route `/predict` reçoit les informations d'une transaction et retourne un score de fraude ainsi qu'une décision en fonction du seuil configuré.
 
-Pour redémarrer l'API seule avec le modèle déjà entraîné :
-
-```bash
-docker compose up --no-deps api
-```
-
-Exemple d'appel (PowerShell) :
+Exemple d'appel sous PowerShell :
 
 ```powershell
 curl.exe http://localhost:8000/health
 curl.exe http://localhost:8000/ready
 ```
 
-Les valeurs `-1` ou `null` des cinq colonnes à valeurs manquantes sont traitées comme des valeurs manquantes, comme dans le pipeline.
+Les valeurs `-1` ou `null` des cinq colonnes concernées sont traitées comme des valeurs manquantes, conformément au pipeline de préparation.
 
-| Variable | Rôle | Valeur par défaut |
-|---|---|---|
-| `MODEL_PATH` | Chemin du modèle | `models/model.joblib` |
-| `THRESHOLD` | Seuil de décision `is_fraud` | `0.5` (à calibrer avec un coût métier) |
-
-
-## Reproductibilité
-
-Tout ce qui définit le résultat est versionné : le code, les réglages (`params.yaml`) et la définition du pipeline (`dvc.yaml`) dans Git, les données dans DVC, et l'environnement d'exécution est figé par Docker. Relancé depuis un clone vierge, le pipeline redonne exactement les mêmes métriques.
-
-## Supervision (à venir)
+Le calcul du Data Drift est secondaire par rapport au scoring : une erreur dans le calcul du drift ne doit pas empêcher l'API de retourner une prédiction.
 
 ## Supervision : métriques Prometheus
 
-L'API expose `GET /metrics` au format Prometheus. Un service Prometheus (`http://localhost:9090`) collecte ces métriques toutes les 5 secondes.
+L'API expose `GET /metrics` au format Prometheus.
+
+Le service Prometheus (`http://localhost:9090`) collecte ces métriques toutes les 5 secondes.
 
 | Métrique | Type | Rôle |
 |---|---|---|
-| `http_requests_total{method,path,status}` | compteur | Requêtes reçues, par route et code de statut |
-| `http_request_duration_seconds{path}` | histogramme | Latence de traitement |
-| `fraud_predictions_total{decision}` | compteur | Prédictions `fraud` / `legit` |
-| `fraud_score` | histogramme | Distribution des probabilités de fraude |
-| `model_loaded` | jauge | 1 si le modèle est chargé |
+| `http_requests_total{method,path,status}` | Compteur | Requêtes reçues, par route et code de statut |
+| `http_request_duration_seconds{path}` | Histogramme | Latence de traitement |
+| `fraud_predictions_total{decision}` | Compteur | Prédictions `fraud` / `legit` |
+| `fraud_score` | Histogramme | Distribution des probabilités de fraude |
+| `model_loaded` | Jauge | 1 si le modèle est chargé |
+| `data_drift_psi{feature}` | Jauge | Valeur PSI par variable |
+| `data_drift_status{feature}` | Jauge | Niveau de Data Drift par variable |
+| `data_drift_samples` | Jauge | Nombre de transactions analysées |
+| `data_drift_last_check_timestamp` | Jauge | Horodatage du dernier calcul de Data Drift |
 
-Les appels techniques `/health` et `/metrics` ne sont pas comptés, pour ne pas fausser le trafic observé.
+Les appels techniques `/health` et `/metrics` ne sont pas comptés dans les métriques de trafic métier.
 
 ### Voir les métriques
 
-1. `docker compose up --build`
-2. Générer du trafic : `python scripts/simulate_traffic.py --n 300 --rate 5`
-3. Ouvrir http://localhost:9090, menu **Status > Targets** (la cible `fraud-api` doit être `UP`), puis l'onglet **Graph**.
+1. Démarrer les services avec `docker compose up --build -d`.
+2. Générer du trafic avec le script de simulation.
+3. Ouvrir http://localhost:9090.
+4. Vérifier dans **Status > Targets** que la cible `fraud-api` est `UP`.
+5. Consulter les métriques dans l'interface Prometheus ou le tableau de bord Grafana.
 
-Requêtes utiles :
+Exemples de requêtes PromQL :
 
-```
+```promql
 sum(rate(http_requests_total{path="/predict"}[1m]))
-histogram_quantile(0.95, sum(rate(http_request_duration_seconds_bucket{path="/predict"}[1m])) by (le))
-sum(rate(fraud_predictions_total{decision="fraud"}[1m])) / sum(rate(fraud_predictions_total[1m]))
+
+histogram_quantile(
+  0.95,
+  sum(rate(http_request_duration_seconds_bucket{path="/predict"}[1m])) by (le)
+)
+
+sum(rate(fraud_predictions_total{decision="fraud"}[1m]))
+/
+sum(rate(fraud_predictions_total[1m]))
 ```
 
-La dernière donne le **taux d'alerte fraude**, calculé par Prometheus à partir des deux compteurs.
+La dernière requête calcule la proportion de décisions classées comme frauduleuses parmi les prédictions.
+
+## Supervision : Grafana
+
+Grafana permet de visualiser les indicateurs collectés par Prometheus à travers un tableau de bord dédié au projet.
+
+Les principaux panneaux comprennent :
+
+- Le nombre total de prédictions.
+- Le score moyen de fraude.
+- La répartition des décisions fraude et légitime.
+- Les valeurs PSI par variable.
+- Le statut de Data Drift par variable.
+- Le nombre de transactions analysées lors du dernier calcul.
+
+### Simulation du trafic
+
+Le script `scripts/simulate_traffic.py` permet d'envoyer des transactions à l'API afin d'alimenter les métriques et de tester la supervision.
+
+Exemple :
+
+```bash
+python scripts/simulate_traffic.py --n 300 --rate 5 --seed 42
+```
+
+Résultat observé lors d'une simulation :
+
+```text
+300 requetes envoyees,
+40 signalees comme fraude,
+0 erreurs
+```
+
+Cette simulation a permis d'alimenter les panneaux Grafana et le mécanisme de Data Drift.
+
+Le nombre de décisions classées comme fraude et le score moyen de fraude sont deux indicateurs différents. Ils ne représentent pas directement la précision du modèle.
+
+## Détection du Data Drift
+
+Le projet intègre un mécanisme de détection de dérive des données basé sur le **Population Stability Index (PSI)**.
+
+Le PSI compare la distribution des transactions reçues par l'API à une distribution de référence construite à partir des données d'entraînement.
+
+La référence est enregistrée dans :
+
+```text
+metrics/drift_reference.json
+```
+
+Le calcul est réalisé par lots de 100 transactions par défaut.
+
+### Interprétation des seuils
+
+| Valeur PSI | Statut | Interprétation |
+|---|---|---|
+| PSI inférieur à 0,10 | Low | Dérive faible |
+| PSI entre 0,10 et 0,25 | Warning | Dérive modérée |
+| PSI supérieur ou égal à 0,25 | High | Dérive importante |
+
+Le calcul est effectué sur les variables utilisées pour le suivi de la distribution des données, sans inclure la cible `fraud_bool` ni la variable temporelle `month` dans la référence.
+
+Une dérive importante indique que les données observées s'éloignent de la distribution de référence. Elle ne signifie pas automatiquement que les performances prédictives du modèle ont diminué.
+
+## Alertes automatiques : Prometheus et Alertmanager
+
+Le projet intègre un système d'alertes automatiques reposant sur Prometheus et Alertmanager.
+
+Prometheus évalue les règles définies dans :
+
+```text
+monitoring/prometheus/alert_rules.yml
+```
+
+Les alertes déclenchées sont transmises à Alertmanager, dont la configuration se trouve dans :
+
+```text
+monitoring/alertmanager/alertmanager.yml
+```
+
+### Règles d'alertes configurées
+
+| Alerte | Condition | Sévérité |
+|---|---|---|
+| `APIUnavailable` | API inaccessible (`up == 0`) pendant 30 secondes | Critical |
+| `ModelNotLoaded` | Modèle non chargé (`model_loaded == 0`) pendant 30 secondes | Critical |
+| `DataDriftHigh` | PSI supérieur ou égal à 0,25 pendant 15 secondes | Critical |
+| `DataDriftWarning` | PSI compris entre 0,10 et 0,25 pendant 15 secondes | Warning |
+| `DataDriftMonitoringStale` | Aucun nouveau calcul du Data Drift depuis plus de 10 minutes, pendant 30 secondes | Warning |
+
+### Fonctionnement d'Alertmanager
+
+Alertmanager reçoit les alertes de Prometheus et assure leur regroupement selon les paramètres définis dans sa configuration.
+
+La configuration actuelle comprend :
+
+- Un récepteur par défaut.
+- Le regroupement par nom d'alerte et niveau de sévérité.
+- Un délai initial de regroupement.
+- Un intervalle entre les groupes.
+- Un délai de répétition des alertes.
+
+Les alertes sont consultables sur :
+
+http://localhost:9093
+
+**Remarque :** la configuration actuelle permet la réception et le regroupement des alertes dans Alertmanager. Les notifications externes, notamment par email, ne sont pas encore configurées.
+
+### Tests réalisés
+
+Plusieurs scénarios ont été vérifiés :
+
+**1. Détection d'un Data Drift élevé**
+
+La simulation de transactions a permis de déclencher des alertes `DataDriftHigh` lorsque les valeurs PSI dépassaient le seuil de 0,25.
+
+**2. Détection d'un Data Drift modéré**
+
+Les règles `DataDriftWarning` ont été déclenchées pour les variables dont le PSI se situait entre 0,10 et 0,25.
+
+**3. Indisponibilité de l'API**
+
+L'arrêt temporaire du service API a déclenché l'alerte `APIUnavailable`. Après le redémarrage de l'API, l'alerte a été résolue.
+
+**4. Ancienneté du calcul Data Drift**
+
+L'alerte `DataDriftMonitoringStale` a été déclenchée lorsque le dernier calcul du Data Drift dépassait le délai configuré. Une nouvelle simulation de transactions a permis d'actualiser le calcul et de résoudre l'alerte.
+
+Ces scénarios confirment le fonctionnement des règles de supervision testées et la transmission des alertes à Alertmanager.
+
+## Reproductibilité
+
+Tout ce qui définit le résultat du pipeline est versionné :
+
+- Le code source, les paramètres (`params.yaml`) et la définition du pipeline (`dvc.yaml`) dans Git.
+- Les données dans DVC.
+- Les expériences et métriques dans MLflow.
+- L'environnement d'exécution dans Docker.
+
+Cette organisation permet de reproduire les étapes de préparation et d'entraînement à partir du dépôt, sous réserve de disposer des données et de la configuration nécessaires.
 
 ## État du projet
 
 | Jalon | Contenu | État |
 |---|---|---|
 | J2 | Dépôt, structure, README, DVC initialisé | Terminé |
-| J3 | Pipeline de bout en bout, conteneurisé | Terminé, validé depuis un clone vierge |
-| J4 | Données versionnées, expériences tracées, tests et CI | En cours de validation |
-| J5 | API, supervision, dérive, alertes, documentation | À faire |
-| J6 | Démonstration et remise | À faire |
+| J3 | Pipeline de bout en bout, conteneurisé | Terminé |
+| J4 | Données versionnées, expériences tracées, tests et CI | Implémenté |
+| J5 | API, supervision, détection de dérive et alertes | Implémenté et testé sur les scénarios décrits |
+| J6 | Documentation et préparation de la démonstration | Documentation actualisée |
 
 ## Limites connues
 
-- Le modèle est volontairement simple (régression logistique) : l'objectif est la chaîne reproductible.
-- `dvc pull` exige l'accès au Google Drive du projet ; sur une autre machine, utiliser l'option B.
-- Dans Docker, le tag `git_commit` des runs MLflow vaut `unknown` (Git n'est pas installé dans l'image).
-- L'API, la supervision, la détection de dérive et les alertes ne sont pas encore implémentées.
+- Le modèle est volontairement simple (régression logistique) : il sert de référence pour la chaîne MLOps.
+- `dvc pull` nécessite l'accès au Google Drive du projet ; sur une autre machine, le dataset peut être récupéré depuis Kaggle.
+- Dans Docker, le tag `git_commit` des runs MLflow peut valoir `unknown` si Git n'est pas disponible dans l'image.
+- Le Data Drift est calculé par lots et non transaction par transaction.
+- Le PSI mesure les changements de distribution des données, mais ne mesure pas directement la dégradation des performances du modèle.
+- Une évaluation réelle de la dégradation des performances nécessite de disposer des labels de vérité terrain après les prédictions.
+- Les alertes sont consultables dans Prometheus et Alertmanager, mais les notifications externes par email ne sont pas configurées.
+- L'environnement actuel est destiné à une démonstration académique et ne constitue pas un déploiement de production hautement disponible.
+
+## Améliorations possibles
+
+- Configurer l'envoi des alertes par email.
+- Ajouter le suivi de la précision, du rappel et des autres métriques métier à partir des labels réels.
+- Mettre en place un mécanisme de réentraînement lorsque les dérives sont confirmées.
+- Renforcer la sécurité et la disponibilité de l'infrastructure pour un déploiement en production.
+
+## Conclusion
+
+Ce projet met en œuvre une chaîne MLOps complète pour la détection de fraude bancaire, depuis la préparation des données et l'entraînement du modèle jusqu'à son exposition par API et sa supervision.
+
+L'intégration de FastAPI, Prometheus, Grafana et Alertmanager permet de suivre les indicateurs du système, de détecter les dérives de données et de déclencher automatiquement des alertes en cas d'anomalie.
+
+L'ensemble constitue une base reproductible, supervisée et extensible pour un système de détection de fraude.
+
+---
+
+**Projet académique — Master Systèmes Distribués et Intelligence Artificielle (SDIA)**

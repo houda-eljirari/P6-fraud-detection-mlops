@@ -1,0 +1,53 @@
+groups:
+  - name: fraud-api-alerts
+    rules:
+
+      # API indisponible
+      - alert: APIUnavailable
+        expr: up{job="fraud-api"} == 0
+        for: 30s
+        labels:
+          severity: critical
+        annotations:
+          summary: "API de détection de fraude indisponible"
+          description: "Prometheus ne parvient plus à contacter l'API FastAPI."
+
+      # Modèle non chargé
+      - alert: ModelNotLoaded
+        expr: model_loaded == 0
+        for: 30s
+        labels:
+          severity: critical
+        annotations:
+          summary: "Modèle de fraude non chargé"
+          description: "Le modèle de Machine Learning n'est pas disponible pour le scoring."
+
+      # Data Drift élevé
+      - alert: DataDriftHigh
+        expr: data_drift_psi >= 0.25
+        for: 15s
+        labels:
+          severity: critical
+        annotations:
+          summary: "Data Drift élevé détecté"
+          description: "Le PSI de la variable {{ $labels.feature }} atteint {{ $value }}."
+
+      # Data Drift modéré
+      - alert: DataDriftWarning
+        expr: data_drift_psi >= 0.10 and data_drift_psi < 0.25
+        for: 15s
+        labels:
+          severity: warning
+        annotations:
+          summary: "Data Drift modéré détecté"
+          description: "Le PSI de la variable {{ $labels.feature }} atteint {{ $value }}."
+
+      # Calcul du Data Drift trop ancien
+      - alert: DataDriftMonitoringStale
+        expr: data_drift_last_check_timestamp > 0 and time() - data_drift_last_check_timestamp > 600
+        for: 30s
+        labels:
+          severity: warning
+        annotations:
+          summary: "Calcul du Data Drift trop ancien"
+          description: "Aucun nouveau calcul du Data Drift depuis plus de 10 minutes."

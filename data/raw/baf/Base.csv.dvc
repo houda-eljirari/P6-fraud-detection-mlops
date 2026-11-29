@@ -3,3 +3,4 @@ outs:
   size: 213427735
   hash: md5
   path: Base.csv
+  isexec: true
