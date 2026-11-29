@@ -184,7 +184,7 @@ Advances in Neural Information Processing Systems.
 
 Défini dans `dvc.yaml`, réglé par `params.yaml`.
 
-1. **`prepare`** (`src/data/prepare.py`) : remplace les valeurs `-1` par des valeurs manquantes, puis effectue le découpage temporel. Sorties : `data/processed/train.csv` (794 989 lignes) et `test.csv` (205 011 lignes).
+1. **`prepare`** (`src/data/prepare.py`) : remplace les valeurs `-1` par des valeurs manquantes, puis effectue le découpage temporel des données en ensembles d'entraînement, de validation et de test, conformément aux périodes définies dans le projet.
 2. **`train`** (`src/models/train.py`) : prétraitement (imputation par la médiane avec indicateur de manque, normalisation et encodage One-Hot), puis entraînement d'une régression logistique avec prise en compte du déséquilibre des classes. Le modèle, les paramètres et les métriques sont enregistrés dans MLflow. Sorties : `models/model.joblib` et `metrics/metrics.json`.
 
 Le split est **temporel** : on entraîne sur le passé et on teste sur le futur.
