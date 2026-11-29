@@ -42,8 +42,7 @@ Une attention particulière est accordée à la détection des dérives de donn�
 ## Architecture
 
 L'architecture actuelle est organisée autour de deux chaînes complémentaires : le pipeline de Machine Learning et le système de scoring et de supervision.
-
-```text
+```
                          GitHub
                     (Code, CI, DVC)
                            |
@@ -52,34 +51,46 @@ L'architecture actuelle est organisée autour de deux chaînes complémentaires 
                            |
                            v
                      Pipeline DVC
-                      /        \
-                     v          v
-                 Prepare       Train
-                     |          |
-                     v          v
-                  train.csv   model.joblib
-                  test.csv    metrics.json
-                                  |
-                                  v
-                                MLflow
-
-                                  |
-                                  v
-                           API FastAPI
-                           /          \
-                          v            v
-                      Scoring      Data Drift
-                          |            |
-                          +-----+------+
-                                |
-                                v
-                            Prometheus
-                           /          \
-                          v            v
-                       Grafana    Alertmanager
+                           |
+                           v
+                         Prepare
+                           |
+             +-------------+-------------+
+             |             |             |
+             v             v             v
+          train.csv   validation.csv   test.csv
+             |             |             |
+             +-------------+-------------+
+                           |
+                           v
+                          Train
+                           |
+                +----------+----------+
+                |                     |
+                v                     v
+           model.joblib          metrics.json
+                |                     |
+                +----------+----------+
+                           |
+                           v
+                         MLflow
+                           |
+                           v
+                       API FastAPI
+                       /          \
+                      v            v
+                  Scoring      Data Drift
+                      |            |
+                      +------+-----+
+                             |
+                             v
+                         Prometheus
+                        /          \
+                       v            v
+                   Grafana      Alertmanager
                                     |
                                     v
-                             Gestion des alertes
+                           Gestion des alertes
 ```
 
 Le pipeline prépare les données et entraîne le modèle. L'API FastAPI utilise le modèle généré pour effectuer les prédictions. Prometheus collecte les métriques exposées par l'API et évalue les règles d'alertes. Grafana permet de visualiser les indicateurs, tandis qu'Alertmanager reçoit et regroupe les alertes déclenchées.
@@ -96,8 +107,10 @@ P6-fraud-detection-mlops/
 │   ├── raw/
 │   │   └── baf/
 │   │       └── Base.csv.dvc       # Pointeur DVC
-│   └── processed/                  # train.csv et test.csv générés
-│
+│   └──processed/
+│      ├── train.csv
+│      ├── validation.csv
+│      └── test.csv
 ├── docker/
 │   └── Dockerfile                  # Image Docker
 │
@@ -182,14 +195,18 @@ Advances in Neural Information Processing Systems.
 
 ## Pipeline
 
-Défini dans `dvc.yaml`, réglé par `params.yaml`.
+Défini dans `dvc.yaml` et configuré par `params.yaml`.
 
-1. **`prepare`** (`src/data/prepare.py`) : remplace les valeurs `-1` par des valeurs manquantes, puis effectue le découpage temporel des données en ensembles d'entraînement, de validation et de test, conformément aux périodes définies dans le projet.
-2. **`train`** (`src/models/train.py`) : prétraitement (imputation par la médiane avec indicateur de manque, normalisation et encodage One-Hot), puis entraînement d'une régression logistique avec prise en compte du déséquilibre des classes. Le modèle, les paramètres et les métriques sont enregistrés dans MLflow. Sorties : `models/model.joblib` et `metrics/metrics.json`.
+1. **`prepare`** (`src/data/prepare.py`) : remplace les valeurs `-1` par des valeurs manquantes dans les colonnes configurées, puis effectue un découpage temporel des données en trois ensembles : entraînement, validation et test, conformément aux périodes définies dans `params.yaml`.
+   - `train.csv` : mois 0 à 4.
+   - `validation.csv` : mois 5.
+   - `test.csv` : mois 6 à 7.
 
-Le split est **temporel** : on entraîne sur le passé et on teste sur le futur.
+2. **`train`** (`src/models/train.py`) : réalise le prétraitement des données (imputation par la médiane avec indicateur de valeurs manquantes, normalisation et encodage One-Hot), puis entraîne une régression logistique tenant compte du déséquilibre des classes. Les paramètres, métriques et artefacts du modèle sont suivis avec MLflow. Les principales sorties sont `models/model.joblib` et `metrics/metrics.json`.
 
-Les métriques sont adaptées au fort déséquilibre des classes : PR-AUC, ROC-AUC et rappel à 5 % de faux positifs. L'accuracy n'est pas utilisée, car elle est trompeuse avec environ 1 % de fraudes.
+Le split est **temporel** : le modèle est entraîné sur les données du passé, validé sur une période ultérieure et évalué sur des données plus récentes.
+
+Les métriques utilisées tiennent compte du fort déséquilibre des classes : PR-AUC, ROC-AUC et rappel à 5 % de faux positifs. L'accuracy n'est pas retenue comme métrique principale, car elle peut être trompeuse avec une proportion de fraudes d'environ 1 %.
 
 ## Résultats actuels du modèle
 
